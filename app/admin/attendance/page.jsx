@@ -25,19 +25,21 @@ const TODAY_DESKTOP_COLUMNS = "lg:grid-cols-[minmax(0,2fr)_110px_100px_100px_90p
 const HISTORY_DESKTOP_COLUMNS = "lg:grid-cols-[120px_minmax(0,2fr)_110px_100px_100px_90px]";
 
 const STYLES = {
-  card: "rounded-xl border border-[var(--border)] bg-[var(--surface)]",
+  card: "rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-sm a-rise",
+  stat: "rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-md",
   input:
-    "h-9 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--foreground)] outline-none focus:border-[var(--accent)]",
+    "h-9 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--foreground)] outline-none transition-colors duration-200 hover:border-[var(--accent)] focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-soft)]",
   iconButton:
-    "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--foreground)]",
+    "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] transition-colors duration-200 hover:border-[var(--accent)] hover:text-[var(--accent)] active:scale-95",
   tabGroup: "inline-flex shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1",
-  tab: "h-7 rounded-md px-3 text-sm font-medium text-[var(--muted)] hover:text-[var(--foreground)]",
-  tabActive: "h-7 rounded-md bg-[var(--accent-soft)] px-3 text-sm font-medium text-[var(--accent)]",
+  tab: "h-7 rounded-md px-3 text-sm font-medium text-[var(--muted)] transition-colors duration-200 hover:text-[var(--foreground)]",
+  tabActive:
+    "h-7 rounded-md bg-[var(--accent-soft)] px-3 text-sm font-medium text-[var(--accent)] shadow-sm transition-colors duration-200",
   detailsButton:
     "a-btn inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium",
   headerRow:
     "hidden items-center gap-2 border-b border-[var(--border)] px-3 py-2 text-xs font-semibold uppercase tracking-wide text-[var(--muted)] lg:grid",
-  row: "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-[var(--border)] px-3 py-2.5 last:border-b-0",
+  row: "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-[var(--border)] px-3 py-2.5 transition-colors duration-150 last:border-b-0 hover:bg-[var(--surface-soft)] a-rise",
   cellText: "text-sm text-[var(--foreground)]",
 };
 
@@ -316,7 +318,7 @@ function Avatar({ name }) {
 
 function StatCard({ label, value }) {
   return (
-    <div className={STYLES.card + " " + SIZES.statPadding}>
+    <div className={STYLES.stat + " " + SIZES.statPadding}>
       <p className="text-xs text-[var(--muted)]">{label}</p>
       <p className="mt-1 truncate text-lg font-semibold text-[var(--foreground)]">{value}</p>
     </div>
@@ -465,7 +467,6 @@ function HistoryList({ rows, loading, onDetails }) {
 // 7. DIALOG
 // ============================================================
 
-// Popup with one employee's whole month, day by day
 function DetailsDialog({ employee, month, rows, onClose }) {
   // Escape closes the popup
   useEffect(() => {
@@ -480,7 +481,7 @@ function DetailsDialog({ employee, month, rows, onClose }) {
 
   return (
     <div
-      className="fixed inset-0 z-[600] flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4"
+      className="a-fade fixed inset-0 z-[600] flex items-end justify-center bg-black/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
@@ -488,7 +489,7 @@ function DetailsDialog({ employee, month, rows, onClose }) {
         aria-modal="true"
         onClick={(event) => event.stopPropagation()}
         className={
-          "flex max-h-[85dvh] w-full flex-col rounded-t-2xl border border-[var(--border)] bg-[var(--surface)] sm:rounded-2xl " +
+          "a-pop flex max-h-[85dvh] w-full flex-col rounded-t-2xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl sm:rounded-2xl " +
           SIZES.dialogWidth
         }
       >
@@ -528,7 +529,7 @@ function DetailsDialog({ employee, month, rows, onClose }) {
           {rows.map((row) => (
             <div
               key={row.key}
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-[var(--border)] px-4 py-2.5 last:border-b-0 sm:grid-cols-[130px_110px_100px_100px_90px]"
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-[var(--border)] px-4 py-2.5 transition-colors duration-150 last:border-b-0 hover:bg-[var(--surface-soft)] sm:grid-cols-[130px_110px_100px_100px_90px]"
             >
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium text-[var(--foreground)]">

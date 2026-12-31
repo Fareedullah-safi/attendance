@@ -1,15 +1,24 @@
-// app/admin/employees/page.jsx
 "use client";
+
+/*
+  Employees page (UI and styling only).
+  The logic (API calls, validation, state) is unchanged.
+  Needs the a-fade, a-rise and a-pop animation classes from app/globals.css.
+*/
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ChevronDown,
+  IdCard,
   Loader2,
   Pencil,
   Plus,
   Search,
+  SearchX,
   ShieldCheck,
   Trash2,
   UserCheck,
+  UserPlus,
   UserX,
   Users,
   X,
@@ -31,21 +40,57 @@ const EMPTY_FORM = {
   position: "",
   role: "employee",
   status: "active",
-  shiftStart: "09:00", // 24-hour time, same format the database uses
+  shiftStart: "09:00", // 24-hour time, the same format the database uses
   shiftEnd: "17:00",
   graceMinutes: 15,
 };
 
-// Fields shown as text boxes in the form.
-// "wide" makes the field take the full row.
-const FORM_FIELDS = [
-  { key: "name", label: "Full name", placeholder: "Ahmad Karimi", wide: true },
-  { key: "email", label: "Email", type: "email", placeholder: "name@company.com" },
-  { key: "phone", label: "Phone", placeholder: "+93 700 000 000" },
-  { key: "position", label: "Position", placeholder: "Senior Developer" },
-  { key: "shiftStart", label: "Shift start", type: "time" },
-  { key: "shiftEnd", label: "Shift end", type: "time" },
-  { key: "graceMinutes", label: "Grace minutes", type: "number" },
+// The form is split into titled groups.
+// Each field is one box. "wide" takes the full row. "options" makes a dropdown.
+const FORM_GROUPS = [
+  {
+    title: "Personal",
+    fields: [
+      { key: "name", label: "Full name", placeholder: "Ahmad Karimi", wide: true },
+      { key: "email", label: "Email", type: "email", placeholder: "name@company.com" },
+      { key: "phone", label: "Phone", placeholder: "+93 700 000 000" },
+    ],
+  },
+  {
+    title: "Work",
+    fields: [
+      { key: "position", label: "Position", placeholder: "Senior Developer" },
+      {
+        key: "department",
+        label: "Department",
+        options: DEPARTMENTS.slice(1).map((dept) => ({ value: dept, label: dept })),
+      },
+      {
+        key: "role",
+        label: "Role",
+        options: [
+          { value: "employee", label: "Employee" },
+          { value: "manager", label: "Manager" },
+        ],
+      },
+      {
+        key: "status",
+        label: "Status",
+        options: [
+          { value: "active", label: "Active" },
+          { value: "inactive", label: "Inactive" },
+        ],
+      },
+    ],
+  },
+  {
+    title: "Shift",
+    fields: [
+      { key: "shiftStart", label: "Shift start", type: "time" },
+      { key: "shiftEnd", label: "Shift end", type: "time" },
+      { key: "graceMinutes", label: "Grace minutes", type: "number" },
+    ],
+  },
 ];
 
 const SIZES = {
@@ -60,47 +105,85 @@ const SIZES = {
 const COLUMNS =
   "grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,2.4fr)_100px_minmax(0,1.6fr)_minmax(0,1.1fr)_100px_120px]";
 
-const STYLES = {
-  page: "flex min-h-0 flex-1 flex-col gap-3",
-  title: "a-title text-xl sm:text-2xl",
-  subtitle: "a-muted mt-0.5 text-sm",
-  addButton: "a-btn inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-2 text-sm",
-  secondaryButton:
-    "inline-flex items-center justify-center rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-medium text-[var(--foreground)] hover:bg-[var(--surface-soft)]",
-  dangerButton:
-    "inline-flex items-center justify-center rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-600 disabled:opacity-60",
-
-  statsGrid: "grid shrink-0 grid-cols-4 gap-2 sm:gap-3",
-  statCard: "a-card flex items-center justify-between gap-2 px-3 py-2.5 sm:px-4",
-  statLabel: "truncate text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]",
-  statValue: "text-lg font-semibold leading-tight sm:text-xl",
-  statIcon:
-    "hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] sm:flex",
-
-  toolbar: "a-card flex shrink-0 flex-col gap-3 p-3 lg:flex-row lg:items-center",
-  searchWrap: "relative shrink-0 lg:w-72",
-  searchInput: "a-inp w-full py-2 pl-9 text-sm",
-  tabRow:
-    "-mx-1 flex min-w-0 flex-1 gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-  tab: "a-tab shrink-0 whitespace-nowrap px-3 py-1.5 text-xs",
-  statusSelect: "a-inp w-full py-2 text-sm lg:w-40",
-
-  listCard: "a-card flex min-h-0 flex-1 flex-col overflow-hidden",
-  headerRow: `hidden h-10 shrink-0 items-center gap-x-3 bg-[var(--surface-soft)] px-4 text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--muted)] lg:grid ${COLUMNS}`,
-  // Rows share the height equally, so all employees fit on screen.
-  rowsArea: "flex min-h-0 flex-1 flex-col overflow-y-auto",
-  row: `grid ${COLUMNS} flex-1 min-h-[56px] items-center gap-x-3 border-t border-[var(--border)] px-4 transition-colors first:border-t-0 hover:bg-[var(--accent-soft)]`,
-  footer: "shrink-0 border-t border-[var(--border)] px-4 py-2 text-xs text-[var(--muted)]",
-
-  label: "a-lab mb-1 block",
-  input: "a-inp w-full py-2 text-sm",
-  inputError: "border-red-500",
-  fieldError: "mt-1 text-xs text-red-500",
-  danger: "text-red-500 hover:bg-red-500/10",
+// Colours for the status badge and the phone status dot
+const STATUS_STYLES = {
+  active: "bg-emerald-500/15 text-emerald-500",
+  inactive: "bg-[var(--surface-soft)] text-[var(--muted)]",
 };
 
-const ACTION_BUTTON =
-  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--foreground)] hover:bg-[var(--surface-soft)]";
+const STATUS_DOT = {
+  active: "bg-emerald-500",
+  inactive: "bg-[var(--muted)]",
+};
+
+/*
+  Input look (same blue as the rest of the project).
+  - Base: a visible blue border and a soft blue outline, so the box is clear before hover.
+  - Hover: the border becomes solid blue and a blue glow appears.
+  - Focus: a stronger glow, so the active box is easy to see.
+  - Error: a red border (see FIELD_ERROR).
+*/
+const FIELD_BASE =
+  "w-full rounded-lg border bg-[var(--surface)] text-sm text-[var(--foreground)] outline-none transition-all duration-300 ease-out placeholder:text-[var(--muted)]";
+
+const FIELD_NORMAL =
+  "border-[var(--accent)]/60 shadow-[0_0_0_1px_var(--accent-soft)] hover:border-[var(--accent)] hover:shadow-[0_0_0_3px_var(--accent-soft),0_0_18px_-4px_var(--accent)] focus:border-[var(--accent)] focus:shadow-[0_0_0_4px_var(--accent-soft),0_0_22px_-4px_var(--accent)]";
+
+const FIELD_ERROR =
+  "border-red-500 shadow-[0_0_0_1px_rgba(239,68,68,0.25)] focus:border-red-500 focus:shadow-[0_0_0_4px_rgba(239,68,68,0.2)]";
+
+const STYLES = {
+  page: "a-fade flex min-h-0 flex-1 flex-col gap-3 sm:gap-4",
+  title: "text-xl font-bold tracking-tight text-[var(--foreground)] sm:text-2xl",
+  subtitle: "mt-0.5 text-sm text-[var(--muted)]",
+
+  primaryButton:
+    "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--button)] px-3.5 py-2 text-sm font-semibold text-white shadow-sm transition-all duration-200 hover:bg-[var(--button-hover)] hover:shadow-md active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60",
+  secondaryButton:
+    "inline-flex items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--foreground)] transition-all duration-200 hover:bg-[var(--surface-soft)] active:scale-[0.97] disabled:opacity-60",
+  dangerButton:
+    "inline-flex items-center justify-center gap-1.5 rounded-lg bg-red-500 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-all duration-200 hover:bg-red-600 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60",
+
+  card: "rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-sm",
+
+  statsGrid: "grid shrink-0 grid-cols-4 gap-2 sm:gap-3",
+  statCard:
+    "a-rise flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md sm:px-4",
+  statLabel: "truncate text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]",
+  statValue: "text-lg font-bold leading-tight tabular-nums text-[var(--foreground)] sm:text-xl",
+  statIcon:
+    "hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] sm:flex",
+
+  toolbar:
+    "flex shrink-0 flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm lg:flex-row lg:items-center",
+  searchWrap: "relative shrink-0 lg:w-72",
+  searchInput: `${FIELD_BASE} ${FIELD_NORMAL} py-2 pl-9 pr-3`,
+  tabRow:
+    "-mx-1 flex min-w-0 flex-1 gap-1.5 overflow-x-auto px-1 py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+  tab: "shrink-0 whitespace-nowrap rounded-full border border-[var(--border)] px-3 py-1.5 text-xs font-medium text-[var(--muted)] transition-all duration-200 hover:text-[var(--foreground)] aria-pressed:border-[var(--accent)] aria-pressed:bg-[var(--accent-soft)] aria-pressed:text-[var(--accent)]",
+
+  listCard:
+    "flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-sm",
+  headerRow: `sticky top-0 z-10 hidden h-10 shrink-0 items-center gap-x-3 border-b border-[var(--border)] bg-[var(--surface-soft)] px-4 text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--muted)] lg:grid ${COLUMNS}`,
+  // Rows share the height equally, so all employees fit on screen
+  rowsArea: "flex min-h-0 flex-1 flex-col overflow-y-auto",
+  row: `grid ${COLUMNS} min-h-[56px] flex-1 items-center gap-x-3 border-t border-[var(--border)] px-4 transition-colors duration-200 first:border-t-0 hover:bg-[var(--accent-soft)]`,
+  footer: "shrink-0 border-t border-[var(--border)] px-4 py-2.5 text-xs text-[var(--muted)]",
+
+  errorBanner:
+    "a-rise shrink-0 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-500",
+
+  formGroupTitle: "mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent)]",
+  label: "mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--muted)]",
+  fieldError: "a-rise mt-1.5 text-xs text-red-500",
+};
+
+const ICON_BUTTON_BASE =
+  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--muted)] transition-all duration-200 active:scale-95";
+
+const ACTION_BUTTON = `${ICON_BUTTON_BASE} hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]`;
+
+const DANGER_ACTION_BUTTON = `${ICON_BUTTON_BASE} hover:border-red-500 hover:bg-red-500/10 hover:text-red-500`;
 
 /* ============================================================
    2. HELPERS
@@ -116,6 +199,16 @@ function getInitials(name) {
       .map((part) => part[0]?.toUpperCase())
       .join("") || "?"
   );
+}
+
+// Returns the box classes. A red border is used when the field has an error.
+function getFieldClass(hasError) {
+  return `${FIELD_BASE} ${hasError ? FIELD_ERROR : FIELD_NORMAL} py-2.5 px-3`;
+}
+
+// Delay for list items, so they appear one after another
+function getDelay(index, step = 40, max = 12) {
+  return { animationDelay: `${Math.min(index, max) * step}ms` };
 }
 
 // Checks the form. Returns an object with one message per wrong field.
@@ -201,16 +294,13 @@ function blurOnWheel(event) {
    3. SMALL COMPONENTS
    ============================================================ */
 
-function Badge({ active, className = "", children }) {
+// Green for active, grey for inactive
+function StatusBadge({ status, className = "" }) {
   return (
     <span
-      className={`inline-flex shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold tracking-wider uppercase ${
-        active
-          ? "bg-[var(--accent-soft)] text-[var(--accent)]"
-          : "bg-[var(--surface-soft)] text-[var(--muted)]"
-      } ${className}`}
+      className={`inline-flex shrink-0 items-center rounded-md px-2 py-0.5 text-[10px] font-bold tracking-wider uppercase ${STATUS_STYLES[status]} ${className}`}
     >
-      {children}
+      {status}
     </span>
   );
 }
@@ -227,7 +317,7 @@ function Avatar({ name }) {
 
 function RoleLabel({ role }) {
   return (
-    <span className="inline-flex items-center gap-1 text-sm capitalize">
+    <span className="inline-flex items-center gap-1.5 text-sm capitalize">
       {role === "manager" && (
         <ShieldCheck size={SIZES.smallIcon} className="text-[var(--accent)]" />
       )}
@@ -235,6 +325,72 @@ function RoleLabel({ role }) {
     </span>
   );
 }
+
+// Shows a red message box, or nothing when the message is empty
+function ErrorBanner({ message }) {
+  if (!message) return null;
+
+  return (
+    <p role="alert" className={STYLES.errorBanner}>
+      {message}
+    </p>
+  );
+}
+
+// Message shown when the list has nothing to show
+function EmptyState({ icon: Icon, title, text }) {
+  return (
+    <div className="a-rise flex flex-1 flex-col items-center justify-center gap-2 px-4 py-10 text-center">
+      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
+        <Icon size={22} />
+      </span>
+      <p className="font-semibold text-[var(--foreground)]">{title}</p>
+      <p className="text-sm text-[var(--muted)]">{text}</p>
+    </div>
+  );
+}
+
+// Grey placeholder rows shown while the data loads
+function LoadingRows() {
+  return (
+    <div aria-busy="true" className="flex flex-1 flex-col">
+      <span className="sr-only">Loading employees</span>
+      {Array.from({ length: 4 }, (_, index) => (
+        <div
+          key={index}
+          className="flex flex-1 items-center gap-3 border-t border-[var(--border)] px-4 first:border-t-0"
+        >
+          <div className="h-9 w-9 shrink-0 animate-pulse rounded-lg bg-[var(--surface-soft)]" />
+          <div className="flex-1 space-y-2">
+            <div className="h-3 w-1/3 animate-pulse rounded bg-[var(--surface-soft)]" />
+            <div className="h-3 w-1/4 animate-pulse rounded bg-[var(--surface-soft)]" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Dropdown with a custom arrow. The native arrow is hidden.
+function SelectBox({ wrapperClass = "", hasError = false, ...selectProps }) {
+  return (
+    <div className={`relative ${wrapperClass}`}>
+      <select
+        {...selectProps}
+        className={`${getFieldClass(hasError)} cursor-pointer appearance-none pr-9`}
+      />
+      <ChevronDown
+        size={SIZES.icon}
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[var(--accent)]"
+      />
+    </div>
+  );
+}
+
+/* ============================================================
+   4. LIST ROW
+   ============================================================ */
 
 // Edit, activate or deactivate, and delete. Icon buttons only.
 function RowActions({ employee, onEdit, onToggle, onDelete }) {
@@ -267,7 +423,7 @@ function RowActions({ employee, onEdit, onToggle, onDelete }) {
         onClick={() => onDelete(employee)}
         aria-label={`Delete ${employee.name}`}
         title="Delete"
-        className={`${ACTION_BUTTON} ${STYLES.danger}`}
+        className={DANGER_ACTION_BUTTON}
       >
         <Trash2 size={SIZES.icon} />
       </button>
@@ -275,36 +431,16 @@ function RowActions({ employee, onEdit, onToggle, onDelete }) {
   );
 }
 
-// Shows a red message box, or nothing when the message is empty
-function ErrorBanner({ message }) {
-  if (!message) return null;
-
-  return (
-    <p
-      role="alert"
-      className="shrink-0 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-500"
-    >
-      {message}
-    </p>
-  );
-}
-
-/* ============================================================
-   4. LIST ROW
-   ============================================================ */
-
 // One employee. On phones it shows name, status dot, and actions.
 // On desktop it shows every column.
-function EmployeeRow({ employee, actions }) {
-  const isActive = employee.status === "active";
-
+function EmployeeRow({ employee, index, actions }) {
   return (
-    <div className={STYLES.row}>
+    <div className={`a-rise ${STYLES.row}`} style={getDelay(index)}>
       {/* Employee (always visible) */}
       <div className="flex min-w-0 items-center gap-2.5">
         <Avatar name={employee.name} />
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold">{employee.name}</p>
+          <p className="truncate text-sm font-semibold text-[var(--foreground)]">{employee.name}</p>
           <p className="truncate text-xs text-[var(--muted)]">{employee.email}</p>
           {/* Phones only: the desktop columns are hidden there, so show this line instead */}
           <p className="truncate text-xs text-[var(--muted)] lg:hidden">
@@ -315,7 +451,9 @@ function EmployeeRow({ employee, actions }) {
       </div>
 
       {/* Desktop columns */}
-      <span className="hidden truncate font-mono text-xs lg:block">{employee.employeeCode}</span>
+      <span className="hidden truncate font-mono text-xs text-[var(--muted)] lg:block">
+        {employee.employeeCode}
+      </span>
 
       <div className="hidden min-w-0 lg:block">
         <p className="truncate text-sm">{employee.department}</p>
@@ -332,13 +470,9 @@ function EmployeeRow({ employee, actions }) {
         <span
           aria-label={employee.status}
           title={employee.status}
-          className={`h-2.5 w-2.5 shrink-0 rounded-full lg:hidden ${
-            isActive ? "bg-emerald-500" : "bg-[var(--muted)]"
-          }`}
+          className={`h-2.5 w-2.5 shrink-0 rounded-full lg:hidden ${STATUS_DOT[employee.status]}`}
         />
-        <Badge active={isActive} className="hidden lg:inline-flex">
-          {employee.status}
-        </Badge>
+        <StatusBadge status={employee.status} className="hidden lg:inline-flex" />
         <RowActions employee={employee} {...actions} />
       </div>
     </div>
@@ -351,25 +485,25 @@ function EmployeeRow({ employee, actions }) {
 
 function PageHeader({ onAdd }) {
   return (
-    <div className="flex shrink-0 items-center justify-between gap-3">
+    <header className="a-rise flex shrink-0 items-center justify-between gap-3">
       <div className="min-w-0">
         <h1 className={STYLES.title}>Employees</h1>
         <p className={STYLES.subtitle}>Manage staff accounts, roles and shifts.</p>
       </div>
-      <button type="button" onClick={onAdd} className={STYLES.addButton}>
+      <button type="button" onClick={onAdd} className={STYLES.primaryButton}>
         <Plus size={SIZES.icon} />
         <span className="sm:hidden">Add</span>
         <span className="hidden sm:inline">Add employee</span>
       </button>
-    </div>
+    </header>
   );
 }
 
 function StatsRow({ stats }) {
   return (
     <div className={STYLES.statsGrid}>
-      {stats.map(({ label, value, icon: Icon }) => (
-        <div key={label} className={STYLES.statCard}>
+      {stats.map(({ label, value, icon: Icon }, index) => (
+        <div key={label} className={STYLES.statCard} style={getDelay(index, 60, 4)}>
           <div className="min-w-0">
             <p className={STYLES.statLabel}>{label}</p>
             <p className={STYLES.statValue}>{value}</p>
@@ -390,7 +524,7 @@ function Toolbar({ search, onSearch, department, onDepartment, status, onStatus 
         <Search
           size={SIZES.smallIcon}
           aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--muted)]"
+          className="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-[var(--accent)]"
         />
         <label htmlFor="employee-search" className="sr-only">
           Search employees
@@ -418,48 +552,43 @@ function Toolbar({ search, onSearch, department, onDepartment, status, onStatus 
         ))}
       </div>
 
-      <select
+      <SelectBox
         aria-label="Filter by status"
+        wrapperClass="lg:w-44"
         value={status}
         onChange={(event) => onStatus(event.target.value)}
-        className={STYLES.statusSelect}
       >
         <option value="all">All statuses</option>
         <option value="active">Active</option>
         <option value="inactive">Inactive</option>
-      </select>
+      </SelectBox>
     </div>
   );
 }
 
 function EmployeeList({ rows, total, loading, actions }) {
   // While the list is loading from the API
-  if (loading) {
-    return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-2 text-sm text-[var(--muted)]">
-        <Loader2 size={SIZES.icon} className="animate-spin" />
-        <p>Loading employees...</p>
-      </div>
-    );
-  }
+  if (loading) return <LoadingRows />;
 
   // No employees in the database yet
   if (total === 0) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center px-4 text-center">
-        <p className="font-semibold">No employees yet.</p>
-        <p className="a-muted mt-1 text-sm">Click Add employee to create the first account.</p>
-      </div>
+      <EmptyState
+        icon={UserPlus}
+        title="No employees yet."
+        text="Click Add employee to create the first account."
+      />
     );
   }
 
   // Employees exist, but the search or filters hide them all
   if (rows.length === 0) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center px-4 text-center">
-        <p className="font-semibold">No employees match your filters.</p>
-        <p className="a-muted mt-1 text-sm">Try a different search or department.</p>
-      </div>
+      <EmptyState
+        icon={SearchX}
+        title="No employees match your filters."
+        text="Try a different search or department."
+      />
     );
   }
 
@@ -474,8 +603,8 @@ function EmployeeList({ rows, total, loading, actions }) {
         <span className="text-right">Actions</span>
       </div>
 
-      {rows.map((employee) => (
-        <EmployeeRow key={employee._id} employee={employee} actions={actions} />
+      {rows.map((employee, index) => (
+        <EmployeeRow key={employee._id} employee={employee} index={index} actions={actions} />
       ))}
     </>
   );
@@ -486,7 +615,15 @@ function EmployeeList({ rows, total, loading, actions }) {
    ============================================================ */
 
 // Shared dialog. On phones it slides up from the bottom.
-function Dialog({ title, description, onClose, width = "max-w-lg", children }) {
+function Dialog({
+  title,
+  description,
+  icon: Icon,
+  danger = false,
+  onClose,
+  width = "max-w-lg",
+  children,
+}) {
   // Keep the latest onClose in a ref so the Escape listener is attached only once.
   const onCloseRef = useRef(onClose);
   useEffect(() => {
@@ -508,8 +645,12 @@ function Dialog({ title, description, onClose, width = "max-w-lg", children }) {
     };
   }, []);
 
+  const iconClass = danger
+    ? "bg-red-500/10 text-red-500"
+    : "bg-[var(--accent-soft)] text-[var(--accent)]";
+
   return (
-    <div className="fixed inset-0 z-[600] flex items-end justify-center sm:items-center sm:p-4">
+    <div className="a-fade fixed inset-0 z-[600] flex items-end justify-center sm:items-center sm:p-4">
       <button
         type="button"
         aria-label="Close dialog"
@@ -521,12 +662,19 @@ function Dialog({ title, description, onClose, width = "max-w-lg", children }) {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`relative max-h-[90dvh] w-full ${width} overflow-y-auto rounded-t-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[0_18px_50px_rgba(0,0,0,0.18)] sm:rounded-2xl`}
+        className={`a-pop relative max-h-[90dvh] w-full ${width} overflow-y-auto rounded-t-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl sm:rounded-2xl`}
       >
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h2 className="a-title text-lg">{title}</h2>
-            {description && <p className="a-muted mt-1 text-sm">{description}</p>}
+        <div className="flex items-start gap-3">
+          {Icon && (
+            <span
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${iconClass}`}
+            >
+              <Icon size={SIZES.icon} />
+            </span>
+          )}
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg font-bold text-[var(--foreground)]">{title}</h2>
+            {description && <p className="mt-1 text-sm text-[var(--muted)]">{description}</p>}
           </div>
           <button type="button" aria-label="Close" onClick={onClose} className={ACTION_BUTTON}>
             <X size={SIZES.icon} />
@@ -548,14 +696,59 @@ function DialogFooter({ children }) {
   );
 }
 
-// A label, the input, and an error message under it
-function Field({ id, label, error, wide = false, children }) {
+// Shows the employee code. The server creates it, so it cannot be changed here.
+function CodeChip({ code }) {
   return (
-    <div className={wide ? "sm:col-span-2" : ""}>
+    <div className="flex items-center gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface-soft)] px-3 py-2.5">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[var(--accent-soft)] text-[var(--accent)]">
+        <IdCard size={SIZES.smallIcon} />
+      </span>
+      <div className="min-w-0">
+        <p className="text-[10px] font-semibold tracking-wider text-[var(--muted)] uppercase">
+          Employee code
+        </p>
+        <p className="font-mono text-sm font-bold text-[var(--foreground)]">{code}</p>
+      </div>
+      <span className="ml-auto hidden text-xs text-[var(--muted)] sm:inline">
+        Created automatically
+      </span>
+    </div>
+  );
+}
+
+// One field in the form. It can be a text box or a dropdown.
+function FormField({ field, value, error, onChange }) {
+  const id = `emp-${field.key}`;
+  const isNumber = field.type === "number";
+
+  const control = field.options ? (
+    <SelectBox id={id} value={value} onChange={onChange} hasError={Boolean(error)}>
+      {field.options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </SelectBox>
+  ) : (
+    <input
+      id={id}
+      type={field.type ?? "text"}
+      placeholder={field.placeholder}
+      value={value}
+      onChange={onChange}
+      onWheel={isNumber ? blurOnWheel : undefined}
+      min={isNumber ? 0 : undefined}
+      aria-invalid={Boolean(error)}
+      className={getFieldClass(Boolean(error))}
+    />
+  );
+
+  return (
+    <div className={field.wide ? "sm:col-span-2" : ""}>
       <label htmlFor={id} className={STYLES.label}>
-        {label}
+        {field.label}
       </label>
-      {children}
+      {control}
       {error && (
         <p role="alert" className={STYLES.fieldError}>
           {error}
@@ -598,100 +791,42 @@ function EmployeeForm({ employee, onClose, onSave }) {
     }
   }
 
-  const inputClass = (key) => `${STYLES.input} ${errors[key] ? STYLES.inputError : ""}`;
-
   return (
     <Dialog
       title={isEdit ? "Edit employee" : "Add employee"}
       description="Only super admins can create or change employee accounts."
+      icon={isEdit ? Pencil : UserPlus}
       onClose={onClose}
       width="max-w-2xl"
     >
-      <form onSubmit={handleSubmit} noValidate className="mt-5">
-        <div className="grid gap-3 sm:grid-cols-2">
-          {/* The code is made by the server, so it is only shown when editing */}
-          {isEdit && (
-            <div className="rounded-lg bg-[var(--surface-soft)] px-3 py-2 text-sm sm:col-span-2">
-              <span className="a-muted">Employee code: </span>
-              <span className="font-mono font-semibold">{employee.employeeCode}</span>
-            </div>
-          )}
+      <form onSubmit={handleSubmit} noValidate className="mt-5 space-y-5">
+        {isEdit && <CodeChip code={employee.employeeCode} />}
 
-          {FORM_FIELDS.map((field) => (
-            <Field
-              key={field.key}
-              id={`emp-${field.key}`}
-              label={field.label}
-              error={errors[field.key]}
-              wide={field.wide}
-            >
-              <input
-                id={`emp-${field.key}`}
-                type={field.type ?? "text"}
-                placeholder={field.placeholder}
-                value={form[field.key]}
-                onChange={update(field.key)}
-                onWheel={field.type === "number" ? blurOnWheel : undefined}
-                min={field.type === "number" ? 0 : undefined}
-                aria-invalid={Boolean(errors[field.key])}
-                className={inputClass(field.key)}
-              />
-            </Field>
-          ))}
-
-          <Field id="emp-department" label="Department">
-            <select
-              id="emp-department"
-              value={form.department}
-              onChange={update("department")}
-              className={STYLES.input}
-            >
-              {DEPARTMENTS.slice(1).map((dept) => (
-                <option key={dept} value={dept}>
-                  {dept}
-                </option>
+        {FORM_GROUPS.map((group) => (
+          <section key={group.title}>
+            <h3 className={STYLES.formGroupTitle}>{group.title}</h3>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {group.fields.map((field) => (
+                <FormField
+                  key={field.key}
+                  field={field}
+                  value={form[field.key]}
+                  error={errors[field.key]}
+                  onChange={update(field.key)}
+                />
               ))}
-            </select>
-          </Field>
+            </div>
+          </section>
+        ))}
 
-          <Field id="emp-role" label="Role">
-            <select
-              id="emp-role"
-              value={form.role}
-              onChange={update("role")}
-              className={STYLES.input}
-            >
-              <option value="employee">Employee</option>
-              <option value="manager">Manager</option>
-            </select>
-          </Field>
-
-          <Field id="emp-status" label="Status">
-            <select
-              id="emp-status"
-              value={form.status}
-              onChange={update("status")}
-              className={STYLES.input}
-            >
-              <option value="active">Active</option>
-              <option value="inactive">Inactive</option>
-            </select>
-          </Field>
-        </div>
-
-        <div className="mt-4">
-          <ErrorBanner message={serverError} />
-        </div>
+        <ErrorBanner message={serverError} />
 
         <DialogFooter>
           <button type="button" onClick={onClose} className={STYLES.secondaryButton}>
             Cancel
           </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className={`${STYLES.addButton} justify-center disabled:opacity-60`}
-          >
+          <button type="submit" disabled={saving} className={`${STYLES.primaryButton} sm:min-w-36`}>
+            {saving && <Loader2 size={SIZES.icon} className="animate-spin" />}
             {saving ? "Saving..." : isEdit ? "Save changes" : "Add employee"}
           </button>
         </DialogFooter>
@@ -706,14 +841,25 @@ function DeleteDialog({ employee, busy, onCancel, onConfirm }) {
     <Dialog
       title={`Delete ${employee.name}?`}
       description="This permanently deletes the employee record. This cannot be undone."
+      icon={Trash2}
+      danger
       onClose={onCancel}
       width="max-w-md"
     >
+      <div className="mt-4 flex items-center gap-3 rounded-lg bg-[var(--surface-soft)] p-3">
+        <Avatar name={employee.name} />
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold">{employee.name}</p>
+          <p className="truncate font-mono text-xs text-[var(--muted)]">{employee.employeeCode}</p>
+        </div>
+      </div>
+
       <DialogFooter>
         <button type="button" onClick={onCancel} disabled={busy} className={STYLES.secondaryButton}>
           Cancel
         </button>
         <button type="button" onClick={onConfirm} disabled={busy} className={STYLES.dangerButton}>
+          {busy && <Loader2 size={SIZES.icon} className="animate-spin" />}
           {busy ? "Deleting..." : "Delete"}
         </button>
       </DialogFooter>
@@ -755,7 +901,7 @@ export default function EmployeesPage() {
         }
 
         setEmployees(data.employees);
-      } catch (error) {
+      } catch {
         setPageError("Network error. Check your connection and try again.");
       } finally {
         setLoading(false);
@@ -818,7 +964,7 @@ export default function EmployeesPage() {
 
       closeForm();
       return { ok: true };
-    } catch (error) {
+    } catch {
       return { ok: false, message: "Network error. Please try again." };
     }
   }
@@ -842,7 +988,7 @@ export default function EmployeesPage() {
       }
 
       setEmployees((list) => list.map((e) => (e._id === employee._id ? data.employee : e)));
-    } catch (error) {
+    } catch {
       setPageError("Network error. Please try again.");
     }
   }
@@ -866,7 +1012,7 @@ export default function EmployeesPage() {
 
       setEmployees((list) => list.filter((e) => e._id !== target._id));
       setDeleting(null);
-    } catch (error) {
+    } catch {
       setPageError("Network error. Please try again.");
     } finally {
       setDeleteBusy(false);

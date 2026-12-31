@@ -263,3 +263,101 @@ html {
   scrollbar-width: auto;
   scrollbar-color: var(--color-site-accent) var(--color-site-bg);
 }
+
+/* ============================================================
+   UI POLISH: input borders and animations
+   ============================================================ */
+
+/* Every text box, dropdown, and text area inside the admin area gets a border.
+   It is in the "base" layer, so Tailwind classes can still change it. */
+@layer base {
+  .admin-root
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  .admin-root select,
+  .admin-root textarea {
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    background-color: var(--surface);
+    color: var(--foreground);
+    outline: none;
+    transition:
+      border-color 0.2s ease,
+      box-shadow 0.2s ease;
+  }
+
+  /* When you click into an input, the border turns the accent colour */
+  .admin-root
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):focus,
+  .admin-root select:focus,
+  .admin-root textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+}
+
+/* ---------- Animations ---------- */
+
+@keyframes a-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes a-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes a-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* Use these class names on any element to animate it when it appears */
+.a-fade {
+  animation: a-fade-in 0.2s ease-out both;
+}
+
+.a-rise {
+  animation: a-rise 0.3s ease-out both;
+}
+
+.a-pop {
+  animation: a-pop 0.25s ease-out both;
+}
+
+/* Buttons press down a little when clicked */
+.a-btn {
+  transition:
+    transform 0.15s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.a-btn:active {
+  transform: scale(0.97);
+}
+
+/* People who turn off animations in their computer settings see no motion */
+@media (prefers-reduced-motion: reduce) {
+  .a-fade,
+  .a-rise,
+  .a-pop {
+    animation: none;
+  }
+}
