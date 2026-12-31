@@ -51,9 +51,20 @@ async function fetchMe() {
 
 // Gets today's attendance. Returns null if there is none yet.
 async function fetchToday() {
-  const res = await fetch("/api/admin/employees/attendance/today", { cache: "no-store" });
+  const res = await fetch("/api/admin/employees/attendance/today", {
+    cache: "no-store",
+  });
   const data = await res.json();
   return res.ok && data.success ? data.attendance : null;
+}
+
+// Gets today's leave request. Returns null if there is none.
+async function fetchLeave() {
+  const res = await fetch("/api/admin/employees/leave", {
+    cache: "no-store",
+  });
+  const data = await res.json();
+  return res.ok && data.success ? data.leave : null;
 }
 
 // ============================================================
@@ -63,15 +74,31 @@ async function fetchToday() {
 export default function EmployeeDashboardPage() {
   const router = useRouter();
 
+  // Data from the server
   const [employee, setEmployee] = useState(null);
   const [attendance, setAttendance] = useState(null);
+  const [leave, setLeave] = useState(null);
+
+  // Screen state
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
-  // 1. When the page opens, load the employee and today's attendance
+  // Loads today's attendance and leave again
+  async function reloadToday() {
+    try {
+      const attendanceData = await fetchToday();
+      const leaveData = await fetchLeave();
+      setAttendance(attendanceData);
+      setLeave(leaveData);
+    } catch (error) {
+      // If the network fails, keep the old values on screen
+    }
+  }
+
+  // 1. When the page opens: check the login, then load today's info
   useEffect(() => {
-    async function loadAll() {
+    async function startPage() {
       try {
         const me = await fetchMe();
 
@@ -81,7 +108,7 @@ export default function EmployeeDashboardPage() {
         }
 
         setEmployee(me);
-        setAttendance(await fetchToday());
+        await reloadToday();
       } catch (error) {
         router.replace("/login");
       } finally {
@@ -89,20 +116,28 @@ export default function EmployeeDashboardPage() {
       }
     }
 
-    loadAll();
+    startPage();
   }, [router]);
 
-  // 2. Check in or check out. kind is "check-in" or "check-out".
+  // 2. Every 20 seconds, reload attendance and leave
+  useEffect(() => {
+    const timer = setInterval(() => {
+      reloadToday();
+    }, 20000);
+
+    // Stop the timer when the page closes
+    return () => clearInterval(timer);
+  }, []);
+
+  // 3. Check in or check out. kind is "check-in" or "check-out".
   async function handleAttendance(kind) {
     setBusy(true);
     setMessage("");
 
     try {
-      const res = await fetch(
-        "/api/admin/employees/attendance/" + kind,
-        { method: "POST" },
-        { cache: "no-store" }
-      );
+      const res = await fetch("/api/admin/employees/attendance/" + kind, {
+        method: "POST",
+      });
       const data = await res.json();
 
       if (!res.ok || !data.success) {
@@ -118,12 +153,13 @@ export default function EmployeeDashboardPage() {
     }
   }
 
-  // 3. Logout: delete the cookie, then go to the login page
+  // 4. Logout: delete the cookie, then go to the login page
   async function handleLogout() {
     await fetch("/api/admin/employees/logout", { method: "POST" });
     router.replace("/login");
   }
 
+  // While loading, show a spinner
   if (loading) {
     return (
       <div className="admin-root flex min-h-dvh items-center justify-center">
@@ -136,29 +172,61 @@ export default function EmployeeDashboardPage() {
     return null;
   }
 
-  // Simple values for the Today card
-  const checkedIn = Boolean(attendance);
-  const checkedOut = Boolean(attendance && attendance.checkOut);
-  const onLeave = Boolean(attendance) && attendance.status === "leave";
-  const isLateToday = Boolean(attendance) && attendance.status === "late";
+  // ----------------------------------------------------------
+  // 5. Decide today's state. Only ONE state is true.
+  // The first matching "if" wins.
+  // ----------------------------------------------------------
+  let dayState = "ready";
 
+  if (attendance && attendance.status === "leave") {
+    dayState = "leave";
+  } else if (attendance && attendance.checkOut) {
+    dayState = "done";
+  } else if (attendance && attendance.checkIn) {
+    dayState = "working";
+  } else if (leave && leave.status === "pending") {
+    dayState = "pending";
+  } else if (leave && leave.status === "rejected") {
+    dayState = "rejected";
+  }
+
+  // ----------------------------------------------------------
+  // 6. Text for the Today card, based on the state
+  // ----------------------------------------------------------
   let headline = "Not checked in";
   let detail = "Press the button when you arrive.";
 
-  if (onLeave) {
+  if (dayState === "leave") {
     headline = "On leave";
     detail = "Your leave for today is approved.";
-  } else if (checkedIn && !checkedOut) {
+  } else if (dayState === "working") {
     headline = "Working";
     detail = "Checked in at " + formatClock(attendance.checkIn);
-  } else if (checkedOut) {
+  } else if (dayState === "done") {
     headline = "Done for today";
     detail = "In " + formatClock(attendance.checkIn) + " · Out " + formatClock(attendance.checkOut);
+  } else if (dayState === "pending") {
+    headline = "Leave request sent";
+    detail = "Waiting for admin answer. Check in is disabled until then.";
+  } else if (dayState === "rejected") {
+    headline = "Not checked in";
+    detail = "Your leave was not approved. Please come to the office.";
   }
 
-  // Which button to show (only one at a time)
-  const showCheckIn = !checkedIn;
-  const showCheckOut = checkedIn && !checkedOut && !onLeave;
+  // ----------------------------------------------------------
+  // 7. Which buttons to show
+  // ----------------------------------------------------------
+  // Check in: shown when not checked in yet
+  const showCheckIn = dayState === "ready" || dayState === "rejected" || dayState === "pending";
+
+  // Check in is greyed out while the leave request waits
+  const checkInDisabled = dayState === "pending";
+
+  // Check out: shown only while working
+  const showCheckOut = dayState === "working";
+
+  // Late label
+  const isLateToday = Boolean(attendance) && attendance.status === "late";
 
   return (
     <div className="admin-root min-h-dvh">
@@ -208,32 +276,33 @@ export default function EmployeeDashboardPage() {
               {isLateToday ? <span className="ml-2 font-semibold text-red-500">Late</span> : null}
             </p>
 
-            {checkedOut ? (
+            {dayState === "done" ? (
               <p className="mt-2 text-sm">
                 Worked:{" "}
                 <span className="font-semibold">{formatWorked(attendance.workedMinutes)}</span>
               </p>
             ) : null}
 
-            {/* One button at a time */}
+            {/* Check in button */}
             {showCheckIn ? (
               <button
                 type="button"
                 onClick={() => handleAttendance("check-in")}
-                disabled={busy}
-                className="a-btn mt-4 inline-flex w-full items-center justify-center gap-2 py-2.5 text-sm disabled:opacity-60"
+                disabled={busy || checkInDisabled}
+                className="a-btn mt-4 inline-flex w-full items-center justify-center gap-2 py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <LogIn size={16} />
                 {busy ? "Please wait..." : "Check in"}
               </button>
             ) : null}
 
+            {/* Check out button */}
             {showCheckOut ? (
               <button
                 type="button"
                 onClick={() => handleAttendance("check-out")}
                 disabled={busy}
-                className="a-btn mt-4 inline-flex w-full items-center justify-center gap-2 py-2.5 text-sm disabled:opacity-60"
+                className="a-btn mt-4 inline-flex w-full items-center justify-center gap-2 py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <LogOut size={16} />
                 {busy ? "Please wait..." : "Check out"}
@@ -266,7 +335,7 @@ export default function EmployeeDashboardPage() {
         </div>
 
         {/* Leave card: request, confirm, and status */}
-        <LeaveCard checkedIn={checkedIn && !onLeave} />
+        <LeaveCard employee={employee} dayState={dayState} onSent={reloadToday} />
 
         {/* Profile */}
         <section className="a-card p-5">

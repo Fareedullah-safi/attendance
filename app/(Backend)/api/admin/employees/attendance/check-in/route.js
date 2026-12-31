@@ -21,24 +21,16 @@ export async function POST() {
     const today = getTodayString(now);
 
     // Only one attendance record per day
-    const existing = await Attendance.findOne({
+    // While a leave request is waiting, check-in is not allowed
+    const pendingLeave = await LeaveRequest.findOne({
       employee: employee._id,
       date: today,
+      status: "pending",
     });
 
-    if (existing) {
-      // An approved leave day is also a record, so check-in is blocked
-      if (existing.status === "leave") {
-        return NextResponse.json(
-          {
-            success: false,
-            message: "Your leave is approved for today. You cannot check in.",
-          },
-          { status: 409 }
-        );
-      }
+    if (pendingLeave) {
       return NextResponse.json(
-        { success: false, message: "You already checked in today." },
+        { success: false, message: "Your leave request is waiting for admin answer." },
         { status: 409 }
       );
     }

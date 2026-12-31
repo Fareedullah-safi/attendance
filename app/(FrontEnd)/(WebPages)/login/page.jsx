@@ -79,7 +79,7 @@ export default function EmployeeAuthPage() {
       try {
         const res = await fetch("/api/admin/employee/me");
         if (res.ok) {
-          router.replace("/employee");
+          router.replace("/");
         }
       } catch (error) {
         // Not logged in. Stay on this page.
@@ -135,7 +135,7 @@ export default function EmployeeAuthPage() {
       return;
     }
 
-    router.push("/employee");
+    router.push("/");
   }
 
   // Sign up (first password)
@@ -170,7 +170,7 @@ export default function EmployeeAuthPage() {
       return;
     }
 
-    router.push("/employee");
+    router.push("/");
   }
 
   // Runs when the form is submitted

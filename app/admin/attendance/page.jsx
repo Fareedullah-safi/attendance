@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import useSWR from "swr";
 import { Eye, RefreshCw, Search, X } from "lucide-react";
 import { formatTime12 } from "@/Lib/time/timeFormat";
+import { getTodayString } from "@/Lib/attendance/rules";
 
 // ============================================================
 // 1. SETTINGS
@@ -96,7 +97,11 @@ function getBrowserToday() {
 function formatDateLabel(dateText) {
   const parts = dateText.split("-").map(Number);
   const date = new Date(parts[0], parts[1] - 1, parts[2]);
-  return date.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  return date.toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
 }
 
 // "December 2026" style label for a "2026-12" string
@@ -111,6 +116,21 @@ function isWeekend(dateText) {
   const parts = dateText.split("-").map(Number);
   const weekday = new Date(parts[0], parts[1] - 1, parts[2]).getDay();
   return WEEKEND_DAYS.indexOf(weekday) !== -1;
+}
+
+// The day the admin added this employee, as "YYYY-MM-DD" in Afghanistan time.
+// Returns "" if the employee has no createdAt (then nothing is hidden).
+function getEmployeeStartDate(employee) {
+  if (!employee.createdAt) return "";
+  return getTodayString(new Date(employee.createdAt));
+}
+
+// True if this date is BEFORE the employee was added.
+// Those days must not show in the attendance list.
+function isBeforeEmployeeStart(employee, dateText) {
+  const startDate = getEmployeeStartDate(employee);
+  if (startDate === "") return false;
+  return dateText < startDate;
 }
 
 // Date value from the database -> "9:02 AM"
@@ -209,16 +229,27 @@ function makeRow(employee, dateText, attendance, todayText) {
   };
 }
 
-// Today tab: every employee for one date
+// Today tab: every employee who existed on the chosen date
 function buildDayRows(employees, records, dateText, todayText) {
   const lookup = buildLookup(records);
-  return employees.map((employee) =>
-    makeRow(employee, dateText, lookup[employee._id + "|" + dateText], todayText)
-  );
+  const rows = [];
+
+  for (const employee of employees) {
+    const attendance = lookup[employee._id + "|" + dateText];
+
+    // Skip employees who were not added yet on this date.
+    // If they do have a record that day, still show it.
+    if (!attendance && isBeforeEmployeeStart(employee, dateText)) {
+      continue;
+    }
+
+    rows.push(makeRow(employee, dateText, attendance, todayText));
+  }
+  return rows;
 }
 
-// History tab: one employee for every day of the month up to today.
-// Weekends are skipped unless the employee has a record on that day.
+// History tab: one employee for every day from the day they were added
+// until today. Weekends are skipped unless the employee has a record.
 function buildEmployeeMonthRows(employee, lookup, monthText, todayText) {
   const parts = monthText.split("-").map(Number);
   const year = parts[0];
@@ -228,10 +259,17 @@ function buildEmployeeMonthRows(employee, lookup, monthText, todayText) {
   const rows = [];
   for (let day = 1; day <= lastDay; day++) {
     const dateText = monthText + "-" + pad(day);
+
+    // Do not go into the future
     if (dateText > todayText) continue;
 
     const attendance = lookup[employee._id + "|" + dateText];
-    if (isWeekend(dateText) && !attendance) continue;
+
+    // Do not show days before the employee was added
+    if (!attendance && isBeforeEmployeeStart(employee, dateText)) continue;
+
+    // Do not show weekends with no record
+    if (!attendance && isWeekend(dateText)) continue;
 
     rows.push(makeRow(employee, dateText, attendance, todayText));
   }
@@ -243,7 +281,8 @@ function buildMonthRows(employees, records, monthText, todayText) {
   const lookup = buildLookup(records);
   let rows = [];
   for (const employee of employees) {
-    rows = rows.concat(buildEmployeeMonthRows(employee, lookup, monthText, todayText));
+    const employeeRows = buildEmployeeMonthRows(employee, lookup, monthText, todayText);
+    rows = rows.concat(employeeRows);
   }
   rows.sort((a, b) => b.date.localeCompare(a.date));
   return rows;
@@ -573,7 +612,10 @@ export default function AdminAttendancePage() {
   // Stats cards
   const todayStats = [
     { label: "Employees", value: todayAll.length },
-    { label: "Checked in", value: todayAll.filter((row) => row.hasCheckIn).length },
+    {
+      label: "Checked in",
+      value: todayAll.filter((row) => row.hasCheckIn).length,
+    },
     { label: "Late", value: countKey(todayAll, "late") },
     { label: "Absent", value: countKey(todayAll, "absent") },
     { label: "On leave", value: countKey(todayAll, "leave") },
