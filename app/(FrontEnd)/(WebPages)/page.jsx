@@ -1,3 +1,4 @@
+import Employee from "@/app/(FrontEnd)/(WebPages)/employee/emplyee";
 export default function Homepage() {
-  return <h2>hello world</h2>;
+  return <Employee></Employee>;
 }

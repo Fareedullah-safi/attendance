@@ -4,12 +4,8 @@ export default function AnalyticsPage() {
   return (
     <div className="mx-auto max-w-[1400px]">
       <div className="mb-8">
-        <p className="mb-2 text-sm font-semibold text-[var(--accent)]">
-          Universal Admin
-        </p>
-        <h1 className="text-3xl font-black tracking-tight sm:text-4xl">
-          Analytics
-        </h1>
+        <p className="mb-2 text-sm font-semibold text-[var(--accent)]">Universal Admin</p>
+        <h1 className="text-3xl font-black tracking-tight sm:text-4xl">Analytics</h1>
         <p className="mt-2 text-sm text-[var(--muted)]">
           Monitor website performance, traffic, and growth.
         </p>

@@ -1,37 +1,16 @@
-import { requireEditPermission } from "@/Lib/AdminPermission/adminPermissions";
 import { NextResponse } from "next/server";
+import { requireSuperAdmin } from "@/Lib/AdminPermission/adminPermissions";
 
+// GET: tells the page whether the logged-in user is a super admin.
 export async function GET() {
-  try {
-    const permission = await requireEditPermission();
+  // This checks the login and the super-admin role.
+  const check = await requireSuperAdmin();
 
-    // If not authorized by cookie/session
-    if (!permission.authorized) {
-      return (
-        permission.response ||
-        NextResponse.json(
-          { success: false, message: "Not authorized" },
-          { status: 403 },
-        )
-      );
-    }
-
-    // Check user role from permission.admin
-    const userRole =
-      permission.admin?.role || permission.user?.role || permission.role || "";
-
-    if (userRole !== "super-admin") {
-      return NextResponse.json(
-        { success: false, message: "Only super admin can perform this action" },
-        { status: 403 },
-      );
-    }
-
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    return NextResponse.json(
-      { success: false, message: error.message },
-      { status: 500 },
-    );
+  // If the check failed, send back its message and status code.
+  if (!check.ok) {
+    return check.response;
   }
+
+  // The user is a super admin.
+  return NextResponse.json({ success: true, isSuperAdmin: true });
 }

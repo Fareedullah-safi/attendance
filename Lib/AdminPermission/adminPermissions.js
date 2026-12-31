@@ -1,45 +1,44 @@
-import { NextResponse } from "next/server";
-import { getAdminSession } from "@/Lib/getAllCookies/getAdminSession";
+import { requireSuperAdmin } from "@/Lib/AdminPermission/requireSuperAdmin";
 
-// Returns { ok: true } when the logged-in user is a super admin.
-// Otherwise it returns { ok: false, response }, and the route sends that response back.
-export async function requireSuperAdmin() {
-  let admin = null;
+// All of the old permission checks now use the super-admin check.
+// Each function returns:
+// - ok and authorized: true or false, for either style of route
+// - response: the error response to send back when not allowed
+// - admin: the logged-in admin, when allowed
 
-  try {
-    admin = await getAdminSession();
-  } catch (error) {
-    console.error("Session check failed:", error);
+async function checkSuperAdmin() {
+  const check = await requireSuperAdmin();
+
+  if (!check.ok) {
     return {
       ok: false,
-      response: NextResponse.json(
-        { success: false, message: "Could not check your login." },
-        { status: 500 }
-      ),
+      authorized: false,
+      response: check.response,
+      admin: null,
     };
   }
 
-  // Nobody is logged in
-  if (!admin) {
-    return {
-      ok: false,
-      response: NextResponse.json(
-        { success: false, message: "Please log in first." },
-        { status: 401 }
-      ),
-    };
-  }
-
-  // Logged in, but not a super admin
-  if (admin.role !== "super-admin") {
-    return {
-      ok: false,
-      response: NextResponse.json(
-        { success: false, message: "Only super admins can manage employees." },
-        { status: 403 }
-      ),
-    };
-  }
-
-  return { ok: true, admin: admin };
+  return {
+    ok: true,
+    authorized: true,
+    response: null,
+    admin: check.admin,
+  };
 }
+
+export async function requireViewPermission() {
+  return checkSuperAdmin();
+}
+
+export async function requireAddPermission() {
+  return checkSuperAdmin();
+}
+
+export async function requireEditPermission() {
+  return checkSuperAdmin();
+}
+
+export async function requireDeletePermission() {
+  return checkSuperAdmin();
+}
+export { requireSuperAdmin };

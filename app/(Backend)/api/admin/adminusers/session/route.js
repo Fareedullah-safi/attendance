@@ -4,13 +4,10 @@ import { NextResponse } from "next/server";
 export async function GET() {
   try {
     const admin = await getAdminSession();
-    console.log(admin);
+    // console.log(admin);
 
     if (!admin) {
-      return NextResponse.json(
-        { success: false, message: "Not authenticated" },
-        { status: 401 },
-      );
+      return NextResponse.json({ success: false, message: "Not authenticated" }, { status: 401 });
     }
     return NextResponse.json({
       success: true,
@@ -25,7 +22,7 @@ export async function GET() {
 
     return NextResponse.json(
       { success: false, message: "Unable to verify session" },
-      { status: 500 },
+      { status: 500 }
     );
   }
 }

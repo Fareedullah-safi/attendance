@@ -1,22 +1,18 @@
-import { requireEditPermission } from "@/Lib/AdminPermission/adminPermissions";
 import { NextResponse } from "next/server";
+import { requireSuperAdmin } from "@/Lib/AdminPermission/adminPermissions";
 
 export async function GET() {
   try {
-    const permission = await requireEditPermission();
+    // Checks that the user is logged in and is a super admin.
+    const check = await requireSuperAdmin();
 
-    if (!permission.authorized) {
-      return NextResponse.json(
-        { success: false, message: "Not authorized to upload" },
-        { status: 403 },
-      );
+    // If the check failed, send back its message and status code (401 or 403).
+    if (!check.ok) {
+      return check.response;
     }
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    return NextResponse.json(
-      { success: false, message: error.message },
-      { status: 500 },
-    );
+    return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   }
 }

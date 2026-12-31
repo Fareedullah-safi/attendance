@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { clearSessionCookie } from "@/Lib/employee/session";
+import { clearSessionCookie } from "@/Models/Admin/session";
 
 // POST: remove the login cookie
 export async function POST() {

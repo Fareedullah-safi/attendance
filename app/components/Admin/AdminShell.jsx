@@ -29,6 +29,9 @@ import {
 const SUPER_ADMIN_ROLE = "super-admin";
 const THEME_STORAGE_KEY = "oxin_theme";
 
+// Change the site name here.
+const SITE_NAME = "Admin";
+
 // Sizes. Change a class here to resize the shell.
 const SIZES = {
   sidebarWidth: "w-56", // sidebar width (desktop)
@@ -36,9 +39,8 @@ const SIZES = {
   header: "h-14", // top bar height
   avatar: "h-8 w-8 text-xs", // profile picture in the top bar
   avatarLarge: "h-12 w-12 text-sm", // profile picture inside the menu
-  logo: "h-7 max-w-[130px]", // logo image (only if a logo is set)
   icon: 16, // icon size in px
-  smallIcon: 14,
+  smallIcon: 14, // small icon size in px
 };
 
 // Shared class names.
@@ -71,8 +73,9 @@ const NAV_GROUPS = [
   {
     title: "Administration",
     items: [
-      { label: "Contact Messages", href: "/admin/messages", icon: MessageSquare },
       { label: "Employees", href: "/admin/employees", icon: Users, superAdminOnly: true },
+      { label: "Attendance", href: "/admin/attendance", icon: Users, superAdminOnly: true },
+      { label: "leave Messages", href: "/admin/leave", icon: MessageSquare },
       { label: "Admin Management", href: "/admin/adminusersmanagment", icon: ShieldCheck },
       { label: "My Profile & Settings", href: "/admin/adminusers", icon: UserCog },
       { label: "Backup Manager", href: "/admin/backup-data-manager", icon: DatabaseBackup },
@@ -81,24 +84,10 @@ const NAV_GROUPS = [
 ];
 
 const EMPTY_ADMIN = { uid: "", name: "Administrator", email: "", image: "", role: "" };
-const DEFAULT_BRAND = { name: "Admin", logo: "" };
 
 /* ============================================================
    2. HELPERS
    ============================================================ */
-
-function cleanText(value) {
-  return String(value ?? "")
-    .replace(/<[^>]*>/g, "")
-    .trim();
-}
-
-function getBrand(raw) {
-  return {
-    name: cleanText(raw?.name) || DEFAULT_BRAND.name,
-    logo: cleanText(raw?.logo),
-  };
-}
 
 function getInitial(name) {
   return (name || "A").trim().charAt(0).toUpperCase();
@@ -127,7 +116,7 @@ function isActivePath(pathname, href) {
    3. DATA HOOKS
    ============================================================ */
 
-// Loads the logged-in admin, then the profile name and picture.
+// Loads the logged-in admin from the session route only.
 function useAdminSession() {
   const [admin, setAdmin] = useState(EMPTY_ADMIN);
   const [status, setStatus] = useState("loading"); // "loading" | "ready" | "error"
@@ -147,33 +136,14 @@ function useAdminSession() {
           return;
         }
 
-        const base = {
-          uid: data.admin.uid || data.admin.UID || "",
+        setAdmin({
+          uid: data.admin.uid || "",
           name: data.admin.name || EMPTY_ADMIN.name,
           email: data.admin.email || "",
           image: data.admin.image || "",
           role: data.admin.role || "",
-        };
-        setAdmin(base);
+        });
         setStatus("ready");
-
-        // Profile is optional. If it fails, the session data stays.
-        try {
-          const res = await axios.get("/api/admin/adminusers/profile", {
-            params: { UID: base.uid },
-            withCredentials: true,
-          });
-          const profile = res.data?.profile || res.data?.data;
-          if (active && profile) {
-            setAdmin((prev) => ({
-              ...prev,
-              name: profile.name || prev.name,
-              image: profile.imageUrl || prev.image,
-            }));
-          }
-        } catch {
-          // Keep the session data.
-        }
       } catch {
         if (active) setStatus("error");
       }
@@ -186,36 +156,6 @@ function useAdminSession() {
   }, []);
 
   return { admin, status };
-}
-
-// Loads the site name and logo. Refreshes on focus and after "site:saved".
-function useSiteBrand() {
-  const [brand, setBrand] = useState(DEFAULT_BRAND);
-
-  useEffect(() => {
-    let active = true;
-
-    async function load() {
-      try {
-        const { data } = await axios.get("/api/site");
-        if (active && data?.brand) setBrand(getBrand(data.brand));
-      } catch {
-        // Keep the default brand.
-      }
-    }
-
-    load();
-    window.addEventListener("focus", load);
-    window.addEventListener("site:saved", load);
-
-    return () => {
-      active = false;
-      window.removeEventListener("focus", load);
-      window.removeEventListener("site:saved", load);
-    };
-  }, []);
-
-  return brand;
 }
 
 // Light/dark theme, saved in localStorage and applied to <html data-theme>.
@@ -244,14 +184,8 @@ function useTheme() {
    4. SMALL COMPONENTS
    ============================================================ */
 
-// Shows the logo if one is set. Otherwise shows only the site name.
-function Brand({ brand }) {
-  if (brand.logo) {
-    return (
-      <img src={brand.logo} alt={brand.name} className={`${SIZES.logo} w-auto object-contain`} />
-    );
-  }
-  return <span className="truncate font-serif text-base font-semibold">{brand.name}</span>;
+function Brand() {
+  return <span className="truncate font-serif text-base font-semibold">{SITE_NAME}</span>;
 }
 
 function Avatar({ src, name, sizeClass }) {
@@ -283,7 +217,7 @@ function NavLink({ item, active, onNavigate }) {
   );
 }
 
-function Sidebar({ open, onClose, brand, groups, pathname, query, onQueryChange }) {
+function Sidebar({ open, onClose, groups, pathname, query, onQueryChange }) {
   return (
     <>
       {/* Dark overlay on mobile */}
@@ -296,7 +230,7 @@ function Sidebar({ open, onClose, brand, groups, pathname, query, onQueryChange 
       >
         {/* Header */}
         <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] px-4">
-          <Brand brand={brand} />
+          <Brand />
           <button
             type="button"
             className={`${STYLES.iconButton} lg:hidden`}
@@ -407,7 +341,6 @@ function FullScreenMessage({ children }) {
 export default function AdminShell({ children }) {
   const pathname = usePathname();
   const { admin, status } = useAdminSession();
-  const brand = useSiteBrand();
   const { theme, toggleTheme } = useTheme();
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -469,7 +402,6 @@ export default function AdminShell({ children }) {
       <Sidebar
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
-        brand={brand}
         groups={sidebarGroups}
         pathname={pathname}
         query={sidebarQuery}
