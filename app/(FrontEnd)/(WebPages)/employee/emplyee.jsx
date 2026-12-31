@@ -184,12 +184,13 @@ export default function EmployeeDashboardPage() {
     dayState = "done";
   } else if (attendance && attendance.checkIn) {
     dayState = "working";
+  } else if (leave && leave.status === "approved") {
+    dayState = "leave";
   } else if (leave && leave.status === "pending") {
     dayState = "pending";
   } else if (leave && leave.status === "rejected") {
     dayState = "rejected";
   }
-
   // ----------------------------------------------------------
   // 6. Text for the Today card, based on the state
   // ----------------------------------------------------------
