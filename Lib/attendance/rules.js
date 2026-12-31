@@ -46,8 +46,10 @@ export function minutesBetween(start, end) {
 // True if the check-in is after shift start plus grace.
 // Shift 09:00 with grace 15: 09:15 is on time, 09:16 is late.
 export function isLate(checkInTime, shiftStart, graceMinutes) {
-  const limit = toMinutes(shiftStart) + Number(graceMinutes || 0);
-  return toMinutes(checkInTime) > limit;
+  const checkInMinutes = toMinutes(checkInTime);
+  const shiftMinutes = toMinutes(shiftStart);
+  const lateAfter = shiftMinutes + Number(graceMinutes);
+  return checkInMinutes > lateAfter;
 }
 
 // True if the current Afghanistan time is after the check-in deadline

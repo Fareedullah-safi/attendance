@@ -2,13 +2,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import useSWR from "swr";
 import { Eye, RefreshCw, Search, X } from "lucide-react";
 import { formatTime12 } from "@/Lib/time/timeFormat";
-import {
-  getDemoRecordsForEmployee,
-  getDemoRecordsForMonth,
-  getDemoRowsForDay,
-} from "@/Lib/attendance/demoAttendance";
 
 // ============================================================
 // 1. SETTINGS
@@ -18,6 +14,10 @@ const SIZES = {
   statPadding: "p-3",
   dialogWidth: "sm:max-w-2xl",
 };
+
+// Weekend days: 0 = Sunday ... 5 = Friday ... 6 = Saturday.
+// Afghanistan's weekend is Friday. Change this list if your company differs.
+const WEEKEND_DAYS = [5];
 
 // Desktop column layouts (phones use compact rows)
 const TODAY_DESKTOP_COLUMNS = "lg:grid-cols-[minmax(0,2fr)_110px_100px_100px_90px_110px_90px]";
@@ -40,7 +40,7 @@ const STYLES = {
   cellText: "text-sm text-[var(--foreground)]",
 };
 
-// Status names and colors
+// Status names and colours
 const STATUS_INFO = {
   present: { label: "On time", tone: "good" },
   working: { label: "Working", tone: "good" },
@@ -55,7 +55,7 @@ const STATUS_INFO = {
 
 const TONE_CLASSES = {
   good: "bg-[var(--accent-soft)] text-[var(--accent)]",
-  bad: "bg-red-500/10 text-red-600 dark:text-red-400",
+  bad: "bg-red-500/10 text-red-500",
   neutral: "bg-[var(--surface-soft)] text-[var(--muted)]",
 };
 
@@ -70,39 +70,50 @@ const STATUS_FILTERS = [
 // 2. HELPERS
 // ============================================================
 
+// Loads the attendance data. If the server says no, throw an error
+// so SWR puts the message in "error".
+async function fetcher(url) {
+  const response = await fetch(url, { cache: "no-store" });
+  const data = await response.json();
+
+  if (!response.ok || !data.success) {
+    throw new Error(data.message || "Could not load attendance.");
+  }
+  return data;
+}
+
 function pad(number) {
   return String(number).padStart(2, "0");
 }
 
-// "2025-12-03" for today, in the browser's local time
-function getTodayText() {
+// "2026-12-03" for the browser's date (used only to set the first date on screen)
+function getBrowserToday() {
   const now = new Date();
   return now.getFullYear() + "-" + pad(now.getMonth() + 1) + "-" + pad(now.getDate());
 }
 
-// "Wed, Dec 3" style label for a "2025-12-03" string
+// "Wed, Dec 3" style label for a "2026-12-03" string
 function formatDateLabel(dateText) {
-  if (!dateText) return "";
   const parts = dateText.split("-").map(Number);
   const date = new Date(parts[0], parts[1] - 1, parts[2]);
   return date.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 }
 
-// "December 2025" style label for a "2025-12" string
+// "December 2026" style label for a "2026-12" string
 function formatMonthLabel(monthText) {
-  if (!monthText) return "";
   const parts = monthText.split("-").map(Number);
   const date = new Date(parts[0], parts[1] - 1, 1);
   return date.toLocaleDateString("en-US", { month: "long", year: "numeric" });
 }
 
-// 0 = Sunday ... 6 = Saturday
-function getWeekday(dateText) {
+// True if the day is a weekend day (see WEEKEND_DAYS)
+function isWeekend(dateText) {
   const parts = dateText.split("-").map(Number);
-  return new Date(parts[0], parts[1] - 1, parts[2]).getDay();
+  const weekday = new Date(parts[0], parts[1] - 1, parts[2]).getDay();
+  return WEEKEND_DAYS.indexOf(weekday) !== -1;
 }
 
-// Date value -> "9:02 AM"
+// Date value from the database -> "9:02 AM"
 function formatClock(value) {
   if (!value) return "—";
   return new Date(value).toLocaleTimeString("en-US", {
@@ -140,8 +151,7 @@ function getDayStatus(attendance, dateText, todayText) {
 
   // No record for this day
   if (dateText > todayText) return "future";
-  const weekday = getWeekday(dateText);
-  if (weekday === 0 || weekday === 6) return "off";
+  if (isWeekend(dateText)) return "off";
   if (dateText === todayText) return "not_in";
   return "absent";
 }
@@ -172,27 +182,75 @@ function matchesSearch(employee, term) {
   return text.indexOf(term) !== -1;
 }
 
-// Loads the real employee list from the admin API
-async function fetchEmployees() {
-  const response = await fetch("/api/admin/employees", { cache: "no-store" });
+// ============================================================
+// 3. BUILD THE ROWS FROM REAL DATA
+// ============================================================
 
-  let data = null;
-  try {
-    data = await response.json();
-  } catch (error) {
-    data = null;
+// Makes a lookup: "employeeId|date" -> the attendance record
+function buildLookup(records) {
+  const lookup = {};
+  for (const record of records) {
+    lookup[record.employee + "|" + record.date] = record;
   }
+  return lookup;
+}
 
-  if (!response.ok || !data || !data.success) {
-    const message =
-      data && data.message ? data.message : "Could not load employees (" + response.status + ").";
-    throw new Error(message);
+// One row = one employee on one date
+function makeRow(employee, dateText, attendance, todayText) {
+  return {
+    key: employee._id + "|" + dateText,
+    employee: employee,
+    date: dateText,
+    hasCheckIn: Boolean(attendance && attendance.checkIn),
+    checkIn: attendance ? attendance.checkIn : null,
+    checkOut: attendance ? attendance.checkOut : null,
+    workedMinutes: attendance ? attendance.workedMinutes || 0 : 0,
+    statusKey: getDayStatus(attendance, dateText, todayText),
+  };
+}
+
+// Today tab: every employee for one date
+function buildDayRows(employees, records, dateText, todayText) {
+  const lookup = buildLookup(records);
+  return employees.map((employee) =>
+    makeRow(employee, dateText, lookup[employee._id + "|" + dateText], todayText)
+  );
+}
+
+// History tab: one employee for every day of the month up to today.
+// Weekends are skipped unless the employee has a record on that day.
+function buildEmployeeMonthRows(employee, lookup, monthText, todayText) {
+  const parts = monthText.split("-").map(Number);
+  const year = parts[0];
+  const monthNumber = parts[1];
+  const lastDay = new Date(year, monthNumber, 0).getDate();
+
+  const rows = [];
+  for (let day = 1; day <= lastDay; day++) {
+    const dateText = monthText + "-" + pad(day);
+    if (dateText > todayText) continue;
+
+    const attendance = lookup[employee._id + "|" + dateText];
+    if (isWeekend(dateText) && !attendance) continue;
+
+    rows.push(makeRow(employee, dateText, attendance, todayText));
   }
-  return data.employees;
+  return rows;
+}
+
+// History tab: every employee, newest day first
+function buildMonthRows(employees, records, monthText, todayText) {
+  const lookup = buildLookup(records);
+  let rows = [];
+  for (const employee of employees) {
+    rows = rows.concat(buildEmployeeMonthRows(employee, lookup, monthText, todayText));
+  }
+  rows.sort((a, b) => b.date.localeCompare(a.date));
+  return rows;
 }
 
 // ============================================================
-// 3. SMALL COMPONENTS
+// 4. SMALL COMPONENTS
 // ============================================================
 
 function StatusBadge({ statusKey }) {
@@ -217,15 +275,6 @@ function Avatar({ name }) {
   );
 }
 
-function DemoTag({ show }) {
-  if (!show) return null;
-  return (
-    <span className="ml-2 rounded border border-[var(--border)] px-1.5 py-0.5 align-middle text-[10px] font-semibold uppercase text-[var(--muted)]">
-      Demo
-    </span>
-  );
-}
-
 function StatCard({ label, value }) {
   return (
     <div className={STYLES.card + " " + SIZES.statPadding}>
@@ -245,17 +294,12 @@ function DetailsButton({ onClick }) {
 }
 
 // ============================================================
-// 4. LIST ROWS
+// 5. LIST ROWS
 // ============================================================
 
 // One employee on the Today view
 function TodayRow({ row, onDetails }) {
   const employee = row.employee;
-  const attendance = row.attendance;
-  const checkIn = attendance ? attendance.checkIn : null;
-  const checkOut = attendance ? attendance.checkOut : null;
-  const worked = attendance ? attendance.workedMinutes : 0;
-  const isDemo = attendance ? attendance.isDemo : false;
 
   return (
     <div className={STYLES.row + " " + TODAY_DESKTOP_COLUMNS}>
@@ -263,24 +307,22 @@ function TodayRow({ row, onDetails }) {
       <div className="flex min-w-0 items-center gap-3">
         <Avatar name={employee.name} />
         <div className="min-w-0">
-          <p className="truncate text-sm font-medium text-[var(--foreground)]">
-            {employee.name}
-            <DemoTag show={isDemo} />
-          </p>
+          <p className="truncate text-sm font-medium text-[var(--foreground)]">{employee.name}</p>
           <p className="truncate text-xs text-[var(--muted)]">
             {employee.employeeCode} · {employee.department}
           </p>
           <p className="text-xs text-[var(--muted)] lg:hidden">
-            In {formatClock(checkIn)} · Out {formatClock(checkOut)} · {formatWorked(worked)}
+            In {formatClock(row.checkIn)} · Out {formatClock(row.checkOut)} ·{" "}
+            {formatWorked(row.workedMinutes)}
           </p>
         </div>
       </div>
 
       {/* Desktop only columns */}
       <div className={"hidden lg:block " + STYLES.cellText}>{formatShift(employee)}</div>
-      <div className={"hidden lg:block " + STYLES.cellText}>{formatClock(checkIn)}</div>
-      <div className={"hidden lg:block " + STYLES.cellText}>{formatClock(checkOut)}</div>
-      <div className={"hidden lg:block " + STYLES.cellText}>{formatWorked(worked)}</div>
+      <div className={"hidden lg:block " + STYLES.cellText}>{formatClock(row.checkIn)}</div>
+      <div className={"hidden lg:block " + STYLES.cellText}>{formatClock(row.checkOut)}</div>
+      <div className={"hidden lg:block " + STYLES.cellText}>{formatWorked(row.workedMinutes)}</div>
       <div className="hidden lg:block">
         <StatusBadge statusKey={row.statusKey} />
       </div>
@@ -297,55 +339,51 @@ function TodayRow({ row, onDetails }) {
   );
 }
 
-// One attendance record on the History view
-function HistoryRow({ record, onDetails }) {
-  const employee = record.employee || {};
-  const employeeName = employee.name || "Removed employee";
+// One employee on one day of the History view
+function HistoryRow({ row, onDetails }) {
+  const employee = row.employee;
 
   return (
     <div className={STYLES.row + " " + HISTORY_DESKTOP_COLUMNS}>
       {/* Desktop only: date */}
-      <div className={"hidden lg:block " + STYLES.cellText}>{formatDateLabel(record.date)}</div>
+      <div className={"hidden lg:block " + STYLES.cellText}>{formatDateLabel(row.date)}</div>
 
-      {/* Name (phone and desktop). Click the name to open details. */}
+      {/* Name (phone and desktop). Click the name to open the month details. */}
       <div className="min-w-0">
         <button
           type="button"
           onClick={() => onDetails(employee)}
           className="max-w-full truncate text-left text-sm font-medium text-[var(--foreground)] hover:underline"
         >
-          {employeeName}
+          {employee.name}
         </button>
-        <DemoTag show={record.isDemo} />
         <p className="truncate text-xs text-[var(--muted)] lg:hidden">
-          {formatDateLabel(record.date)} · In {formatClock(record.checkIn)} · Out{" "}
-          {formatClock(record.checkOut)} · {formatWorked(record.workedMinutes)}
+          {formatDateLabel(row.date)} · In {formatClock(row.checkIn)} · Out{" "}
+          {formatClock(row.checkOut)} · {formatWorked(row.workedMinutes)}
         </p>
         <p className="hidden truncate text-xs text-[var(--muted)] lg:block">
-          {employee.employeeCode || ""}
+          {employee.employeeCode}
         </p>
       </div>
 
       {/* Desktop only columns */}
       <div className="hidden lg:block">
-        <StatusBadge statusKey={record.statusKey} />
+        <StatusBadge statusKey={row.statusKey} />
       </div>
-      <div className={"hidden lg:block " + STYLES.cellText}>{formatClock(record.checkIn)}</div>
-      <div className={"hidden lg:block " + STYLES.cellText}>{formatClock(record.checkOut)}</div>
-      <div className={"hidden lg:block " + STYLES.cellText}>
-        {formatWorked(record.workedMinutes)}
-      </div>
+      <div className={"hidden lg:block " + STYLES.cellText}>{formatClock(row.checkIn)}</div>
+      <div className={"hidden lg:block " + STYLES.cellText}>{formatClock(row.checkOut)}</div>
+      <div className={"hidden lg:block " + STYLES.cellText}>{formatWorked(row.workedMinutes)}</div>
 
       {/* Phone only: status */}
       <div className="lg:hidden">
-        <StatusBadge statusKey={record.statusKey} />
+        <StatusBadge statusKey={row.statusKey} />
       </div>
     </div>
   );
 }
 
 // ============================================================
-// 5. PAGE SECTIONS
+// 6. PAGE SECTIONS
 // ============================================================
 
 function TodayList({ rows, loading, onDetails }) {
@@ -360,36 +398,36 @@ function TodayList({ rows, loading, onDetails }) {
   return (
     <div>
       {rows.map((row) => (
-        <TodayRow key={row.employee._id} row={row} onDetails={onDetails} />
+        <TodayRow key={row.key} row={row} onDetails={onDetails} />
       ))}
     </div>
   );
 }
 
-function HistoryList({ records, loading, onDetails }) {
+function HistoryList({ rows, loading, onDetails }) {
   if (loading) {
     return <p className="p-6 text-center text-sm text-[var(--muted)]">Loading employees...</p>;
   }
-  if (records.length === 0) {
+  if (rows.length === 0) {
     return (
       <p className="p-6 text-center text-sm text-[var(--muted)]">No records for this month.</p>
     );
   }
   return (
     <div>
-      {records.map((record) => (
-        <HistoryRow key={record._id} record={record} onDetails={onDetails} />
+      {rows.map((row) => (
+        <HistoryRow key={row.key} row={row} onDetails={onDetails} />
       ))}
     </div>
   );
 }
 
 // ============================================================
-// 6. DIALOG
+// 7. DIALOG
 // ============================================================
 
 // Popup with one employee's whole month, day by day
-function DetailsDialog({ employee, month, todayText, onClose }) {
+function DetailsDialog({ employee, month, rows, onClose }) {
   // Escape closes the popup
   useEffect(() => {
     function handleKey(event) {
@@ -399,14 +437,7 @@ function DetailsDialog({ employee, month, todayText, onClose }) {
     return () => window.removeEventListener("keydown", handleKey);
   }, [onClose]);
 
-  const records = getDemoRecordsForEmployee(employee, month, todayText);
-
-  const rows = records.map((record) => ({
-    ...record,
-    statusKey: getDayStatus(record, record.date, todayText),
-  }));
-
-  const totalWorked = rows.reduce((sum, row) => sum + (row.workedMinutes || 0), 0);
+  const totalWorked = rows.reduce((sum, row) => sum + row.workedMinutes, 0);
 
   return (
     <div
@@ -457,13 +488,12 @@ function DetailsDialog({ employee, month, todayText, onClose }) {
 
           {rows.map((row) => (
             <div
-              key={row._id}
+              key={row.key}
               className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-[var(--border)] px-4 py-2.5 last:border-b-0 sm:grid-cols-[130px_110px_100px_100px_90px]"
             >
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium text-[var(--foreground)]">
                   {formatDateLabel(row.date)}
-                  <DemoTag show={row.isDemo} />
                 </p>
                 <p className="text-xs text-[var(--muted)] sm:hidden">
                   In {formatClock(row.checkIn)} · Out {formatClock(row.checkOut)} ·{" "}
@@ -489,71 +519,43 @@ function DetailsDialog({ employee, month, todayText, onClose }) {
 }
 
 // ============================================================
-// 7. PAGE (state and data)
+// 8. PAGE (state and data)
 // ============================================================
 
 export default function AdminAttendancePage() {
   const [tab, setTab] = useState("today");
-  const [todayText, setTodayText] = useState("");
   const [date, setDate] = useState("");
   const [month, setMonth] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [reloadKey, setReloadKey] = useState(0);
-
-  const [employees, setEmployees] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [pageError, setPageError] = useState("");
-
   const [detailsEmployee, setDetailsEmployee] = useState(null);
 
-  // Set today's date and this month once the page loads in the browser
+  // Set the first date and month once the page opens in the browser
   useEffect(() => {
-    const now = getTodayText();
-    setTodayText(now);
+    const now = getBrowserToday();
     setDate(now);
     setMonth(now.slice(0, 7));
   }, []);
 
-  // Load the real employee list
-  useEffect(() => {
-    let cancelled = false;
+  // Load employees and records for the chosen month.
+  // While the month is empty, nothing is loaded yet (null).
+  const url = month ? "/api/admin/attendance?month=" + month : null;
+  const { data, error, mutate } = useSWR(url, fetcher);
 
-    async function loadEmployees() {
-      setLoading(true);
-      setPageError("");
-      try {
-        const list = await fetchEmployees();
-        if (!cancelled) setEmployees(list);
-      } catch (error) {
-        if (!cancelled) setPageError(error.message);
-      }
-      if (!cancelled) setLoading(false);
-    }
+  // Real data from the server (empty until it arrives)
+  const employees = data ? data.employees : [];
+  const records = data ? data.records : [];
+  const todayText = data ? data.today : "";
 
-    loadEmployees();
-    return () => {
-      cancelled = true;
-    };
-  }, [reloadKey]);
+  // Today tab: only build rows when the chosen date is in the loaded month
+  const dateMatchesMonth = Boolean(date) && date.slice(0, 7) === month;
+  const todayAll =
+    data && dateMatchesMonth ? buildDayRows(employees, records, date, todayText) : [];
 
-  // Demo attendance is made here in the browser (no database)
-  const ready = Boolean(date && todayText);
-  const dayRows = ready ? getDemoRowsForDay(employees, date, todayText) : [];
-  const monthRecords = ready && month ? getDemoRecordsForMonth(employees, month, todayText) : [];
+  // History tab: every employee, every working day of the month
+  const historyAll = data ? buildMonthRows(employees, records, month, todayText) : [];
 
-  // Add the status to each row so the list and stats can use it
-  const todayAll = dayRows.map((row) => ({
-    ...row,
-    statusKey: getDayStatus(row.attendance, date, todayText),
-  }));
-
-  const historyAll = monthRecords.map((record) => ({
-    ...record,
-    statusKey: getDayStatus(record, record.date, todayText),
-  }));
-
-  // Apply the search and status filter
+  // Search and status filter
   const term = search.trim().toLowerCase();
 
   const visibleToday = todayAll.filter(
@@ -563,24 +565,21 @@ export default function AdminAttendancePage() {
   );
 
   const visibleHistory = historyAll.filter(
-    (record) =>
-      matchesSearch(record.employee || {}, term) &&
-      (statusFilter === "all" || record.statusKey === statusFilter)
+    (row) =>
+      matchesSearch(row.employee, term) &&
+      (statusFilter === "all" || row.statusKey === statusFilter)
   );
 
   // Stats cards
   const todayStats = [
     { label: "Employees", value: todayAll.length },
-    {
-      label: "Checked in",
-      value: todayAll.filter((row) => row.attendance && row.attendance.checkIn).length,
-    },
+    { label: "Checked in", value: todayAll.filter((row) => row.hasCheckIn).length },
     { label: "Late", value: countKey(todayAll, "late") },
     { label: "Absent", value: countKey(todayAll, "absent") },
     { label: "On leave", value: countKey(todayAll, "leave") },
   ];
 
-  const totalWorked = historyAll.reduce((sum, record) => sum + (record.workedMinutes || 0), 0);
+  const totalWorked = historyAll.reduce((sum, row) => sum + row.workedMinutes, 0);
 
   const historyStats = [
     { label: "Records", value: historyAll.length },
@@ -590,12 +589,28 @@ export default function AdminAttendancePage() {
     { label: "Worked total", value: formatWorked(totalWorked) },
   ];
 
-  // The details popup uses the month of the selected day (Today view)
-  // or the chosen month (History view)
-  const detailMonth = tab === "today" ? date.slice(0, 7) : month;
+  // Rows of the employee whose details popup is open
+  const detailRows = detailsEmployee
+    ? historyAll.filter((row) => row.employee._id === detailsEmployee._id)
+    : [];
 
-  function openDetails(employee) {
-    setDetailsEmployee(employee);
+  const loading = !data && !error;
+  const pageError = error ? error.message : "";
+
+  // Switch tabs. Going back to Today makes the month match the chosen date.
+  function chooseTab(name) {
+    setTab(name);
+    if (name === "today" && date) {
+      setMonth(date.slice(0, 7));
+    }
+  }
+
+  // Picking a date in Today also moves the month
+  function changeDate(value) {
+    setDate(value);
+    if (value) {
+      setMonth(value.slice(0, 7));
+    }
   }
 
   return (
@@ -604,8 +619,7 @@ export default function AdminAttendancePage() {
       <div className="shrink-0">
         <h1 className="a-title text-xl font-semibold">Attendance</h1>
         <p className="text-sm text-[var(--muted)]">
-          Daily schedule and monthly history for every employee. Demo data is made in the browser
-          and is not saved.
+          Daily schedule and monthly history for every employee.
         </p>
       </div>
 
@@ -615,7 +629,7 @@ export default function AdminAttendancePage() {
           <button
             type="button"
             aria-pressed={tab === "today"}
-            onClick={() => setTab("today")}
+            onClick={() => chooseTab("today")}
             className={tab === "today" ? STYLES.tabActive : STYLES.tab}
           >
             Today
@@ -623,7 +637,7 @@ export default function AdminAttendancePage() {
           <button
             type="button"
             aria-pressed={tab === "history"}
-            onClick={() => setTab("history")}
+            onClick={() => chooseTab("history")}
             className={tab === "history" ? STYLES.tabActive : STYLES.tab}
           >
             History
@@ -634,7 +648,7 @@ export default function AdminAttendancePage() {
           <input
             type="date"
             value={date}
-            onChange={(event) => setDate(event.target.value)}
+            onChange={(event) => changeDate(event.target.value)}
             className={STYLES.input}
             aria-label="Pick a date"
           />
@@ -679,7 +693,7 @@ export default function AdminAttendancePage() {
 
           <button
             type="button"
-            onClick={() => setReloadKey((key) => key + 1)}
+            onClick={() => mutate()}
             className={STYLES.iconButton}
             aria-label="Refresh"
           >
@@ -720,15 +734,15 @@ export default function AdminAttendancePage() {
 
         <div className="min-h-0 flex-1 overflow-y-auto">
           {pageError ? (
-            <div className="m-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-600 dark:text-red-400">
+            <div className="m-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-500">
               {pageError}
             </div>
           ) : null}
 
           {tab === "today" ? (
-            <TodayList rows={visibleToday} loading={loading} onDetails={openDetails} />
+            <TodayList rows={visibleToday} loading={loading} onDetails={setDetailsEmployee} />
           ) : (
-            <HistoryList records={visibleHistory} loading={loading} onDetails={openDetails} />
+            <HistoryList rows={visibleHistory} loading={loading} onDetails={setDetailsEmployee} />
           )}
         </div>
 
@@ -742,8 +756,8 @@ export default function AdminAttendancePage() {
       {detailsEmployee ? (
         <DetailsDialog
           employee={detailsEmployee}
-          month={detailMonth}
-          todayText={todayText}
+          month={month}
+          rows={detailRows}
           onClose={() => setDetailsEmployee(null)}
         />
       ) : null}
